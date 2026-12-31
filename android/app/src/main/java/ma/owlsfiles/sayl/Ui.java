@@ -93,14 +93,14 @@ final class Ui {
             if (dark) {
                 bg = c("#07120E"); surface = c("#10201A"); surface2 = c("#172B22");
                 ink = c("#F4F8F4"); muted = c("#B7CDBE"); faint = c("#8FA99A");
-                line = c("#3D6650");
+                line = c("#4A7A5F");
                 emerald = c("#35B98A"); emeraldDeep = c("#06392B");
                 gold = c("#F2B93B"); goldSoft = c("#173D2E"); onGold = c("#1C1300");
                 danger = c("#FFB4A2"); dangerBg = c("#3A1D16"); ok = c("#7FE3B1");
             } else {
                 bg = c("#F4F1E6"); surface = c("#FFFFFF"); surface2 = c("#EAF2EC");
                 ink = c("#0C1F17"); muted = c("#2E4A3C"); faint = c("#3D574A");
-                line = c("#B9CDBE");
+                line = c("#7FA38C");
                 emerald = c("#0B6B4F"); emeraldDeep = c("#06392B");
                 gold = c("#7A4D00"); goldSoft = c("#FBEDCB"); onGold = c("#1C1300");
                 danger = c("#8F1D1D"); dangerBg = c("#FBE9E4"); ok = c("#0B6B4F");

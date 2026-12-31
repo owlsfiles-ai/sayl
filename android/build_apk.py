@@ -85,7 +85,7 @@ def main():
          "--java", gen, "--extra-packages", extra_pkgs,
          "--auto-add-overlay",
          "--min-sdk-version", "29", "--target-sdk-version", "35",
-         "--version-code", "60", "--version-name", "0.6.0"] + flats)
+         "--version-code", "61", "--version-name", "0.6.1"] + flats)
 
     # 2) شيفرة
     classes = WORK / "classes"
@@ -119,7 +119,7 @@ def main():
                 for so in sorted(jni.glob("*.so")):
                     z.writestr(f"lib/{ABI}/{so.name}", pruned_so(so.read_bytes()),
                                compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
-    final = OUT / f"sayl-0.6.0-{ABI}-unsigned.apk"
+    final = OUT / f"sayl-0.6.1-{ABI}-unsigned.apk"
     run([BT / "zipalign", "-f", "4", aligned_in, final])
     print("BUILT", final, final.stat().st_size)
 

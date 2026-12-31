@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
         buildShell();
         if (saved != null && urlInput != null && saved.getString("url") != null)
             urlInput.setText(saved.getString("url"));
-        handleIntent(getIntent());
+        if (saved == null) handleIntent(getIntent());
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -173,6 +173,15 @@ public class MainActivity extends Activity {
         nlp.gravity = Gravity.BOTTOM;
         nlp.setMargins(dp(16), 0, dp(16), dp(14));
         root.addView(navBar, nlp);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars());
+            content.setPadding(0, bars.top, 0, 0);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) navBar.getLayoutParams();
+            lp.bottomMargin = dp(14) + bars.bottom;
+            navBar.setLayoutParams(lp);
+            return insets;
+        });
         setContentView(root);
         showTab();
     }
@@ -404,7 +413,8 @@ public class MainActivity extends Activity {
         field.addView(urlInput, new LinearLayout.LayoutParams(0, -2, 1));
         clearBtn = tx("×", 22, th.muted, true);
         clearBtn.setGravity(Gravity.CENTER);
-        clearBtn.setContentDescription(t("مسح", "Clear"));
+        Ui.a11y(clearBtn, t("مسح", "Clear"), null);
+        Ui.ripple(clearBtn, th);
         clearBtn.setVisibility(View.GONE);
         clearBtn.setOnClickListener(v -> { urlInput.setText(""); resetProbe(); });
         field.addView(clearBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -437,22 +447,25 @@ public class MainActivity extends Activity {
         String[] ks = {t("فيديو", "Video"), t("صوت", "Audio"),
                 t("قوائم تشغيل", "Playlists"), t("ملفات", "Files"),
                 t("تورنت", "Torrent")};
+        java.util.List<TextView> kindChips = new java.util.ArrayList<>();
         for (int ki = 0; ki < ks.length; ki++) {
             String k = ks[ki];
             final int kindIdx = ki;
-            TextView c = chip(k, ki == kindSel, v -> {
+            TextView c = chip(k, ki == kindSel, null);
+            kindChips.add(c);
+            c.setOnClickListener(v -> {
                 kindSel = kindIdx;
                 selAudioOnly = kindIdx == 1;
-                if (kindIdx == 2 && !optPlaylist) {
-                    optPlaylist = true;
-                    showTab();
-                    if (urlInput != null) urlInput.requestFocus();
-                    return;
+                if (kindIdx == 2) optPlaylist = true;
+                for (int i = 0; i < kindChips.size(); i++) {
+                    boolean sel = i == kindSel;
+                    kindChips.get(i).setTextColor(sel ? th.gold : th.muted);
+                    kindChips.get(i).setBackground(sel ? Ui.selBg(this, th)
+                            : Ui.pill(this, th.surface, th.line));
+                    Ui.role(kindChips.get(i), "android.widget.RadioButton", sel, sel);
                 }
-                urlInput.requestFocus();
                 urlInput.setHint(k + " — " + t("الصق الرابط هنا", "paste link here"));
-                showTab();
-                if (urlInput != null) urlInput.requestFocus();
+                urlInput.requestFocus();
             });
             Ui.role(c, "android.widget.RadioButton", ki == kindSel, ki == kindSel);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
@@ -600,6 +613,8 @@ public class MainActivity extends Activity {
         lt.setPadding(dp(12), 0, dp(12), 0);
         langRow.addView(lt, new LinearLayout.LayoutParams(0, -2, 1));
         langRow.addView(tx(ar ? "English" : "العربية", 14, th.gold, true));
+        Ui.a11y(langRow, t("اللغة", "Language"), null);
+        Ui.ripple(langRow, th);
         langRow.setOnClickListener(v -> {
             Sayl.prefs(this).edit().putString(Sayl.KEY_LANG, ar ? "en" : "ar").apply();
             recreate();
@@ -614,6 +629,8 @@ public class MainActivity extends Activity {
         TextView pt = tx(t("مشغّل سيل والمكتبة", "Sayl Player & Library"), 15, th.ink, false);
         pt.setPadding(dp(12), 0, dp(12), 0);
         libRow.addView(pt, new LinearLayout.LayoutParams(0, -2, 1));
+        Ui.a11y(libRow, t("مشغّل سيل والمكتبة", "Sayl Player & Library"), null);
+        Ui.ripple(libRow, th);
         libRow.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)));
         card.addView(libRow);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
@@ -623,7 +640,7 @@ public class MainActivity extends Activity {
         LinearLayout about = col();
         about.setBackground(Ui.card(this, th, 24));
         about.setPadding(dp(18), dp(16), dp(18), dp(16));
-        about.addView(tx(t("سيل — Sayl 0.6.0", "Sayl 0.6.0"), 16, th.ink, true));
+        about.addView(tx(t("سيل — Sayl 0.6.1", "Sayl 0.6.1"), 16, th.ink, true));
         TextView legal = tx(ar ? Sayl.LEGAL_AR : Sayl.LEGAL_EN, 13, th.muted, false);
         legal.setPadding(0, dp(8), 0, dp(8));
         about.addView(legal);
@@ -648,6 +665,7 @@ public class MainActivity extends Activity {
         }
         resetProbe();
         String kind = Sayl.detectKind(url);
+        if (optQuick) { enqueue(url); return; }
         if (!"media".equals(kind)) {
             probed = true;
             showSimpleSheet(url, kind);
@@ -735,7 +753,11 @@ public class MainActivity extends Activity {
         if (stickyCta != null && stickyCta.getParent() == panel) {
             panel.removeView(stickyCta);
             LinearLayout root = col();
-            root.setBackgroundColor(th.surface);
+            GradientDrawable rootBg = new GradientDrawable();
+            rootBg.setColor(th.surface);
+            rootBg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
+            root.setBackground(rootBg);
+            root.setClipToOutline(true);
             root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout bar = col();
             bar.setPadding(dp(20), dp(10), dp(20), dp(16));
@@ -1019,6 +1041,7 @@ public class MainActivity extends Activity {
                 qCells.get(i).setBackground(sel ? Ui.selBg(this, th) : Ui.card(this, th, 18));
                 qLabels.get(i).setTextColor(sel ? th.gold : th.ink);
                 Ui.a11y(qCells.get(i), h + "p، " + Sayl.fmtBytes(total), sel);
+                Ui.role(qCells.get(i), "android.widget.RadioButton", sel, sel);
             }
             String[] conts = {"mp4", "webm", "mkv"};
             for (int i = 0; i < conts.length; i++) {
@@ -1027,6 +1050,7 @@ public class MainActivity extends Activity {
                 c.setTextColor(sel ? th.gold : th.muted);
                 c.setBackground(sel ? Ui.selBg(this, th) : Ui.pill(this, th.surface, th.line));
                 Ui.a11y(c, conts[i].toUpperCase(Locale.ROOT), sel);
+                Ui.role(c, "android.widget.RadioButton", sel, sel);
             }
             for (int i = 0; i < opts.length; i++) {
                 boolean sel = opts[i][0].equals(selAudio);
@@ -1037,6 +1061,7 @@ public class MainActivity extends Activity {
                 aRadios.get(i).setBackground(Ui.pill(this, sel ? th.gold : th.surface2,
                         sel ? 0 : th.line));
                 Ui.a11y(aRows.get(i), opts[i][1] + "، " + Sayl.fmtBytes(aSizes[i]), sel);
+                Ui.role(aRows.get(i), "android.widget.RadioButton", sel, sel);
             }
             String label = selAudioOnly
                     ? t("تنزيل ", "Download ") + selAudio.toUpperCase(Locale.ROOT)

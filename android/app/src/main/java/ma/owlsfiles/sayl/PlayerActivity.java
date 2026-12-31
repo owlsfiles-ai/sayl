@@ -69,6 +69,7 @@ public class PlayerActivity extends Activity {
     private android.media.session.MediaSession mediaSession;
     private LinearLayout rootBox, controlsBox;
     private FrameLayout playBtnRef;
+    private android.widget.HorizontalScrollView subScrollBox;
     private int videoW, videoH;
     private ScrollView scrollBox;
     private int stageHNormal;
@@ -128,6 +129,8 @@ public class PlayerActivity extends Activity {
                 && saved.getInt("index", -1) < items.size()) {
             speed = saved.getFloat("speed", 1f);
             play(saved.getInt("index", -1));
+            if (!saved.getBoolean("wasPlaying", true))
+                handler.postDelayed(() -> { if (isPlaying()) toggle(); }, 600);
         }
         handler.post(ticker);
     }
@@ -308,7 +311,7 @@ public class PlayerActivity extends Activity {
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(8), 0, dp(4));
         controls.addView(roundBtn(Ui.Icon.PREV, th.ink, th.surface, 48,
-                t("السابق", "Previous"), v -> step(-1)));
+                t("السابق", "Previous"), v -> stepManual(-1)));
         TextView back10 = chipBtn("-10", v -> jump(-10000));
         LinearLayout.LayoutParams b10 = new LinearLayout.LayoutParams(-2, dp(48));
         b10.setMargins(dp(6), 0, dp(6), 0);
@@ -328,10 +331,11 @@ public class PlayerActivity extends Activity {
         f10.setMargins(dp(6), 0, dp(6), 0);
         controls.addView(fwd10, f10);
         controls.addView(roundBtn(Ui.Icon.NEXT, th.ink, th.surface, 48,
-                t("التالي", "Next"), v -> step(1)));
+                t("التالي", "Next"), v -> stepManual(1)));
         root.addView(controls);
 
         android.widget.HorizontalScrollView subScroll = new android.widget.HorizontalScrollView(this);
+        subScrollBox = subScroll;
         subScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout sub = row();
         sub.setGravity(Gravity.CENTER);
@@ -407,6 +411,12 @@ public class PlayerActivity extends Activity {
         libraryBox.setPadding(0, dp(12), 0, 0);
         root.addView(libraryBox);
         renderLibrary();
+        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars());
+            v.setPadding(0, bars.top, 0, bars.bottom);
+            return insets;
+        });
         setContentView(scroll);
     }
 
@@ -569,9 +579,11 @@ public class PlayerActivity extends Activity {
         List<String> texts = new ArrayList<>();
         while (m.find()) {
             long start = ((Long.parseLong(m.group(1)) * 60 + Long.parseLong(m.group(2))) * 60
-                    + Long.parseLong(m.group(3))) * 1000 + Long.parseLong(m.group(4));
+                    + Long.parseLong(m.group(3))) * 1000
+                    + Long.parseLong((m.group(4) + "000").substring(0, 3));
             long end = ((Long.parseLong(m.group(5)) * 60 + Long.parseLong(m.group(6))) * 60
-                    + Long.parseLong(m.group(7))) * 1000 + Long.parseLong(m.group(8));
+                    + Long.parseLong(m.group(7))) * 1000
+                    + Long.parseLong((m.group(8) + "000").substring(0, 3));
             times.add(new long[]{start, end});
             texts.add(m.group(9).replaceAll("<[^>]+>", "").trim());
         }
@@ -677,12 +689,14 @@ public class PlayerActivity extends Activity {
             for (int i = 0; i < rootBox.getChildCount(); i++) {
                 View child = rootBox.getChildAt(i);
                 if (child != stage && child != controlsBox && child != seek
-                        && child != titleTv && child != timeTv)
+                        && child != subScrollBox)
                     child.setVisibility(View.GONE);
             }
             rootBox.setPadding(dp(12), dp(8), dp(12), dp(12));
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) stage.getLayoutParams();
-            lp.height = Math.round(getResources().getDisplayMetrics().heightPixels * 0.62f);
+            int minDim = Math.min(getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels);
+            lp.height = Math.round(minDim * 0.92f);
             lp.topMargin = 0;
             stage.setLayoutParams(lp);
             showHud(t("ملء الشاشة — رجوع للخروج", "Fullscreen — Back to exit"));
@@ -814,6 +828,9 @@ public class PlayerActivity extends Activity {
                 audio.setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN);
                 audio.setDataSource(this, it.uri);
                 audio.setOnPreparedListener(mp -> {
                     applySpeed(mp);
@@ -929,7 +946,6 @@ public class PlayerActivity extends Activity {
         }
         updateProgress();
         updateSession();
-        renderLibrary();
     }
 
     private boolean isPlaying() {
@@ -948,6 +964,13 @@ public class PlayerActivity extends Activity {
             } catch (Exception ignored) {}
         }
         updateProgress();
+    }
+
+    private void stepManual(int d) {
+        boolean r = repeatOne;
+        repeatOne = false;
+        step(d);
+        repeatOne = r;
     }
 
     private void step(int d) {
@@ -984,6 +1007,7 @@ public class PlayerActivity extends Activity {
         savePosition();
         out.putInt("index", index);
         out.putFloat("speed", speed);
+        out.putBoolean("wasPlaying", isPlaying());
     }
 
     @Override protected void onPause() {
