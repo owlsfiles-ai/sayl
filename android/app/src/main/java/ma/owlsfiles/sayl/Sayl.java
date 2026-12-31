@@ -21,6 +21,33 @@ final class Sayl {
     static final String KEY_LEGAL = "legal_seen";
     static final String KEY_DARK = "dark";
     static final String KEY_QUICK = "quick_download";
+    static final String KEY_PROXY = "proxy_url"; // وكيل اختياري يفعّله المستخدم (VPN/وكيل محلي)
+
+    // جلسة تأكيد داخل التطبيق: بموافقة صريحة، في الذاكرة فقط، لا تُحفظ على القرص
+    static volatile String sessionCookie = "";
+    static volatile String sessionUrl = ""; // لهذا الرابط وحده
+    static volatile long sessionUntil = 0;   // تنتهي بعد 30 دقيقة أو عند إغلاق التطبيق
+
+    static boolean sessionFor(String url) {
+        return !sessionCookie.isEmpty() && System.currentTimeMillis() < sessionUntil
+                && normalizeYouTube(url).equals(sessionUrl);
+    }
+
+    /** جرة كوكيز مؤقتة مقيدة بنطاق يوتيوب في مخزن التطبيق الخاص؛ يحذفها المستدعي بعد الاستعمال. */
+    static java.io.File cookieJar(Context c) throws Exception {
+        java.io.File f = java.io.File.createTempFile("sayl-cookies", ".txt", c.getCacheDir());
+        StringBuilder b = new StringBuilder("# Netscape HTTP Cookie File\n");
+        for (String kv : sessionCookie.split(";")) {
+            int eq = kv.indexOf('=');
+            if (eq <= 0) continue;
+            b.append(".youtube.com\tTRUE\t/\tTRUE\t")
+             .append(sessionUntil / 1000).append('\t')
+             .append(kv.substring(0, eq).trim()).append('\t')
+             .append(kv.substring(eq + 1).trim()).append('\n');
+        }
+        java.nio.file.Files.write(f.toPath(), b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return f;
+    }
 
     static final String LEGAL_AR = "تنبيه قانوني: حمّل فقط ما تملك حق تحميله أو ما يسمح به صاحب الحق وشروط المنصة. "
             + "لا يتجاوز سيل حماية DRM ولا جدران الدفع ولا ضوابط الوصول، ولا يمنحك أي حق في المحتوى المحمّل. "
@@ -104,6 +131,73 @@ final class Sayl {
         return false;
     }
 
+    // ---------- يوتيوب: تطبيع وسلسلة عملاء استخراج متتابعة ----------
+    static boolean isYouTube(String url) {
+        String h = hostOf(url).toLowerCase(Locale.ROOT);
+        return h.equals("youtube.com") || h.endsWith(".youtube.com")
+                || h.equals("youtu.be") || h.endsWith(".youtu.be")
+                || h.equals("youtube-nocookie.com") || h.endsWith(".youtube-nocookie.com");
+    }
+
+    /** قصير/بث/مضمّن ← رابط مشاهدة نظيف بلا معلمات تتبع (si/feature). */
+    static String normalizeYouTube(String url) {
+        if (!isYouTube(url)) return url;
+        try {
+            URI u = new URI(url);
+            String path = u.getPath() == null ? "" : u.getPath();
+            String id = null;
+            java.util.regex.Matcher m = Pattern.compile("^/(?:shorts|live|embed|v)/([A-Za-z0-9_-]{6,})").matcher(path);
+            if (m.find()) id = m.group(1);
+            else if (hostOf(url).endsWith("youtu.be") && path.length() > 1) id = path.substring(1).split("/")[0];
+            else if (u.getQuery() != null) {
+                for (String kv : u.getQuery().split("&"))
+                    if (kv.startsWith("v=")) id = kv.substring(2);
+            }
+            if (id != null && id.matches("[A-Za-z0-9_-]{6,}")) {
+                String out = "https://www.youtube.com/watch?v=" + id;
+                if (u.getQuery() != null)
+                    for (String kv : u.getQuery().split("&"))
+                        if (kv.startsWith("list=") && kv.substring(5).matches("[A-Za-z0-9_-]+"))
+                            out += "&list=" + kv.substring(5);
+                return out;
+            }
+        } catch (Exception ignored) {}
+        return url;
+    }
+
+    /**
+     * عملاء استخراج يوتيوب بالترتيب المختبر: الافتراضي أولًا (ينزّل فعلًا)،
+     * ثم بدائل قد تنجح حيث يطلب الافتراضي تأكيدًا أو يفرض SABR.
+     * null = بلا وسيط (افتراضي yt-dlp).
+     */
+    static final String[] YT_CLIENTS = {null, "android_vr", "ios", "tv", "web_safari", "mweb", "web_embedded"};
+
+    static String proxyUrl(Context c) {
+        String p = prefs(c).getString(KEY_PROXY, "");
+        if (p == null) return "";
+        p = p.trim();
+        // قائمة بيضاء صارمة: وكيل محلي/شبكي بصيغة معروفة فقط، بلا بيانات اعتماد
+        if (!p.matches("^(socks5|socks5h|socks4|https?)://[A-Za-z0-9.\\-]+:\\d{1,5}$")) return "";
+        int port = Integer.parseInt(p.substring(p.lastIndexOf(':') + 1));
+        return port >= 1 && port <= 65535 ? p : "";
+    }
+
+    /** يضيف خيارات المحاولة: عميل بديل، وكيل المستخدم إن فعّله، جلسة تأكيد بموافقته. */
+    static void applyAttempt(Context c, com.yausername.youtubedl_android.YoutubeDLRequest req,
+                             String url, int attempt, java.io.File cookieJar) {
+        req.addOption("--retries", "2");
+        req.addOption("--socket-timeout", "20");
+        String proxy = proxyUrl(c);
+        if (!proxy.isEmpty()) req.addOption("--proxy", proxy);
+        if (isYouTube(url)) {
+            String client = YT_CLIENTS[Math.min(attempt, YT_CLIENTS.length - 1)];
+            if (client != null)
+                req.addOption("--extractor-args", "youtube:player_client=" + client);
+            if (cookieJar != null && sessionFor(url))
+                req.addOption("--cookies", cookieJar.getAbsolutePath());
+        }
+    }
+
     static String detectKind(String url) {
         String lower = url.toLowerCase(Locale.ROOT);
         if (lower.startsWith("magnet:") || lower.split("\\?")[0].endsWith(".torrent")) return "torrent";
@@ -132,7 +226,7 @@ final class Sayl {
     static final class Job {
         String id, url, kind, quality, status, error, output;
         String formatId = "", container = "mp4", audioFormat = "m4a", title = "";
-        boolean playlist, subtitles, thumbnail;
+        boolean playlist, subtitles, thumbnail, useSession;
         int progress;
         long created, sizeBytes, downloadedBytes, speedBps, etaSec = -1;
 
@@ -141,7 +235,7 @@ final class Sayl {
             try {
                 o.put("id", id); o.put("url", url); o.put("kind", kind); o.put("quality", quality);
                 o.put("status", status); o.put("error", error); o.put("output", output);
-                o.put("playlist", playlist); o.put("subtitles", subtitles); o.put("thumbnail", thumbnail);
+                o.put("playlist", playlist); o.put("useSession", useSession); o.put("subtitles", subtitles); o.put("thumbnail", thumbnail);
                 o.put("progress", progress); o.put("created", created);
                 o.put("formatId", formatId); o.put("container", container);
                 o.put("audioFormat", audioFormat); o.put("title", title);
@@ -156,7 +250,7 @@ final class Sayl {
             j.id = o.optString("id"); j.url = o.optString("url"); j.kind = o.optString("kind", "media");
             j.quality = o.optString("quality", "best"); j.status = o.optString("status", "queued");
             j.error = o.optString("error"); j.output = o.optString("output");
-            j.playlist = o.optBoolean("playlist"); j.subtitles = o.optBoolean("subtitles");
+            j.playlist = o.optBoolean("playlist"); j.useSession = o.optBoolean("useSession"); j.subtitles = o.optBoolean("subtitles");
             j.thumbnail = o.optBoolean("thumbnail"); j.progress = o.optInt("progress");
             j.created = o.optLong("created");
             j.formatId = o.optString("formatId"); j.container = o.optString("container", "mp4");
@@ -223,13 +317,33 @@ final class Sayl {
         }
     }
 
+    /** نوع التأكيد الإضافي الذي يطلبه الموقع، أو null إن لم يكن تأكيدًا. */
+    static String classifyConfirm(String raw) {
+        String l = raw == null ? "" : raw.toLowerCase(Locale.ROOT);
+        if (l.contains("not a bot") || l.contains("captcha") || l.contains("unusual traffic")
+                || l.contains("confirm you're") || l.contains("confirm you’re"))
+            return "bot";
+        if (l.contains("confirm your age") || l.contains("age-restricted") || l.contains("age restricted") || l.contains("inappropriate for some")
+                || l.contains("confirm your age"))
+            return "age";
+        if (l.contains("sign in") || l.contains("login") || l.contains("log in")
+                || l.contains("cookies") || l.contains("authentication"))
+            return "login";
+        if (l.contains("403") || l.contains("forbidden"))
+            return "forbidden";
+        if (l.contains("unavailable") || l.contains("private video")
+                || l.contains("removed") || l.contains("not available"))
+            return "unavailable";
+        return null;
+    }
+
     static String friendlyError(Context c, String raw) {
         String s = raw == null ? "" : raw;
         String l = s.toLowerCase(Locale.ROOT);
         if (l.contains("drm")) return t(c, "المحتوى محمي بـ DRM ولا يتجاوزه سيل", "Content is DRM-protected; Sayl does not circumvent it");
         if (l.contains("sign in") || l.contains("login") || l.contains("cookies"))
             return t(c, "يتطلب الموقع تسجيل دخول؛ سيل لا يستخرج كوكيز المتصفح", "Site requires sign-in; Sayl does not extract browser cookies");
-        if (l.contains("age")) return t(c, "الموقع يطلب تأكيدًا إضافيًا؛ سيل لا يقيّد بالعمر ولا يستخرج كوكيز", "Site asks for extra confirmation; Sayl has no age gates and extracts no cookies");
+        if (l.contains("confirm your age") || l.contains("age-restricted")) return t(c, "الموقع يطلب تأكيدًا إضافيًا؛ سيل لا يقيّد بالعمر ولا يستخرج كوكيز", "Site asks for extra confirmation; Sayl has no age gates and extracts no cookies");
         if (l.contains("not available") || l.contains("unavailable") || l.contains("private"))
             return t(c, "المحتوى غير متاح أو خاص", "Content unavailable or private");
         if (l.contains("429") || l.contains("too many"))

@@ -611,7 +611,7 @@ public class PlayerActivity extends Activity {
                 boolean backward = x < w / 3f;
                 if (forward) { jump(10000); showHud("+10s"); }
                 else if (backward) { jump(-10000); showHud("-10s"); }
-                else toggle();
+                else toggleFullscreen(); // نقرة مزدوجة في الوسط: ملء شاشة
                 return true;
             }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
@@ -692,11 +692,11 @@ public class PlayerActivity extends Activity {
                         && child != subScrollBox)
                     child.setVisibility(View.GONE);
             }
-            rootBox.setPadding(dp(12), dp(8), dp(12), dp(12));
+            rootBox.setPadding(0, 0, 0, dp(8));
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) stage.getLayoutParams();
             int minDim = Math.min(getResources().getDisplayMetrics().widthPixels,
                     getResources().getDisplayMetrics().heightPixels);
-            lp.height = Math.round(minDim * 0.92f);
+            lp.height = Math.round(minDim * 0.80f);
             lp.topMargin = 0;
             stage.setLayoutParams(lp);
             showHud(t("ملء الشاشة — رجوع للخروج", "Fullscreen — Back to exit"));
@@ -946,6 +946,7 @@ public class PlayerActivity extends Activity {
         }
         updateProgress();
         updateSession();
+        showMediaNotification();
     }
 
     private boolean isPlaying() {
@@ -1013,9 +1014,68 @@ public class PlayerActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         savePosition();
-        if (video != null && video.isPlaying() && !isInPictureInPictureMode()) video.pause();
-        // الصوت يستمر في الخلفية مع جلسة وسائط لقفل الشاشة والسماعة
+        // الخلفية: لا إيقاف. الفيديو يدخل صورة داخل صورة، والصوت يستمر،
+        // وإشعار بضوابط يبقى ظاهرًا للتحكم دون فتح التطبيق.
+        if (video != null && video.getVisibility() == View.VISIBLE && video.isPlaying()
+                && !isInPictureInPictureMode()) {
+            try {
+                enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
+                        .setAspectRatio(videoW > 0 && videoH > 0
+                                ? new android.util.Rational(videoW, videoH)
+                                : new android.util.Rational(16, 9)).build());
+            } catch (Exception ignored) { /* يبقى الصوت يعمل */ }
+        }
         updateSession();
+        showMediaNotification();
+    }
+
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        String a = intent == null ? null : intent.getAction();
+        if ("ma.owlsfiles.sayl.PLAY_PAUSE".equals(a)) toggle();
+        else if ("ma.owlsfiles.sayl.NEXT".equals(a)) step(1);
+        else if ("ma.owlsfiles.sayl.PREV".equals(a)) step(-1);
+        showMediaNotification();
+    }
+
+    private void showMediaNotification() {
+        try {
+            if (index < 0 || index >= items.size()) return;
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            nm.createNotificationChannel(new android.app.NotificationChannel(
+                    "sayl-player", t("مشغّل سيل", "Sayl Player"),
+                    android.app.NotificationManager.IMPORTANCE_LOW));
+            java.util.function.Function<String, android.app.PendingIntent> pi = action ->
+                    android.app.PendingIntent.getActivity(this, action.hashCode(),
+                            new android.content.Intent(this, PlayerActivity.class)
+                                    .setAction(action)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                                    | android.app.PendingIntent.FLAG_IMMUTABLE);
+            android.app.Notification n = new android.app.Notification.Builder(this, "sayl-player")
+                    .setSmallIcon(android.R.drawable.ic_media_play)
+                    .setContentTitle(items.get(index).name)
+                    .setContentText(isPlaying() ? t("يعمل الآن", "Playing") : t("متوقف مؤقتًا", "Paused"))
+                    .setOngoing(isPlaying())
+                    .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
+                    .addAction(new android.app.Notification.Action.Builder(
+                            android.R.drawable.ic_media_previous, t("السابق", "Previous"),
+                            pi.apply("ma.owlsfiles.sayl.PREV")).build())
+                    .addAction(new android.app.Notification.Action.Builder(
+                            isPlaying() ? android.R.drawable.ic_media_pause
+                                    : android.R.drawable.ic_media_play,
+                            isPlaying() ? t("إيقاف", "Pause") : t("تشغيل", "Play"),
+                            pi.apply("ma.owlsfiles.sayl.PLAY_PAUSE")).build())
+                    .addAction(new android.app.Notification.Action.Builder(
+                            android.R.drawable.ic_media_next, t("التالي", "Next"),
+                            pi.apply("ma.owlsfiles.sayl.NEXT")).build())
+                    .setStyle(new android.app.Notification.MediaStyle()
+                            .setMediaSession(mediaSession == null ? null : mediaSession.getSessionToken())
+                            .setShowActionsInCompactView(0, 1, 2))
+                    .build();
+            nm.notify(77, n);
+        } catch (Exception ignored) {}
     }
 
     @Override protected void onDestroy() {

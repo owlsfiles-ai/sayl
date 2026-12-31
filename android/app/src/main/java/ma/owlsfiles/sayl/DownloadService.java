@@ -177,10 +177,42 @@ public class DownloadService extends Service {
 
     // ---------- وسائط عبر yt-dlp ----------
     private List<File> runMedia(Sayl.Job job, File work) throws Exception {
+        // سلسلة متتابعة كالمعاينة: عملاء بديلة حتى ينتج ملف، لا فشل من أول عميل
+        job.url = Sayl.normalizeYouTube(job.url);
+        int attempts = Sayl.isYouTube(job.url) ? Sayl.YT_CLIENTS.length : 1;
+        Exception last = null;
+        for (int a = 0; a < attempts; a++) {
+            try {
+                List<File> out = runMediaOnce(job, work, a);
+                if (hasMedia(out)) return out;
+                last = new Exception("no file from this client");
+            } catch (Exception e) {
+                last = e;
+                if (hasMedia(listProduced(work))) return listProduced(work);
+            }
+        }
+        throw last == null ? new Exception("download failed") : last;
+    }
+
+    private boolean hasMedia(List<File> files) {
+        for (File f : files) {
+            String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+            if (f.length() > 0 && (n.endsWith(".mp4") || n.endsWith(".mkv") || n.endsWith(".webm")
+                    || n.endsWith(".m4a") || n.endsWith(".mp3") || n.endsWith(".opus")
+                    || n.endsWith(".ogg") || n.endsWith(".mov") || n.endsWith(".avi")))
+                return true;
+        }
+        return false;
+    }
+
+    private List<File> runMediaOnce(Sayl.Job job, File work, int attempt) throws Exception {
         YoutubeDL.getInstance().init(this);
         FFmpeg.getInstance().init(this);
         try { Aria2c.getInstance().init(this); } catch (Exception ignored) {}
         YoutubeDLRequest req = new YoutubeDLRequest(job.url);
+        java.io.File jar = (job.useSession && Sayl.sessionFor(job.url)) ? Sayl.cookieJar(this) : null;
+        if (jar != null) req.addOption("--cookies", jar.getAbsolutePath());
+        Sayl.applyAttempt(this, req, job.url, attempt, null);
         req.addOption("--no-warnings");
         req.addOption("--continue");
         req.addOption("--no-overwrites");
@@ -199,7 +231,7 @@ public class DownloadService extends Service {
             req.addOption("--audio-format", af);
             req.addOption("--audio-quality", "0");
         } else if (job.formatId != null && !job.formatId.isEmpty()) {
-            req.addOption("-f", job.formatId + "+ba/b");
+                        req.addOption("-f", job.formatId + "+ba/bv*+ba/b");
             if (job.container != null && !job.container.isEmpty())
                 req.addOption("--merge-output-format", job.container);
         } else if ("best".equals(job.quality)) {
@@ -227,6 +259,7 @@ public class DownloadService extends Service {
             }
             return kotlin.Unit.INSTANCE;
         });
+        if (jar != null) jar.delete();
         return listProduced(work);
     }
 

@@ -633,6 +633,35 @@ public class MainActivity extends Activity {
         Ui.ripple(libRow, th);
         libRow.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)));
         card.addView(libRow);
+        card.addView(divider());
+        LinearLayout proxyBox = col();
+        proxyBox.setPadding(dp(4), dp(12), dp(4), dp(12));
+        proxyBox.addView(tx(t("وكيل VPN/محلي اختياري", "Optional VPN/local proxy"), 15, th.ink, false));
+        TextView proxySub = tx(t("مثال socks5://127.0.0.1:18080 — يُستخدم في المعاينة والتنزيل إن فعّلته، ولا يوقف VPN هاتفك. اتركه فارغًا لتعطيله.",
+                "e.g. socks5://127.0.0.1:18080 — used for preview and download if you set it; never stops your phone VPN. Leave empty to disable."),
+                13, th.muted, false);
+        proxySub.setPadding(0, dp(4), 0, dp(8));
+        proxyBox.addView(proxySub);
+        EditText proxyInput = new EditText(this);
+        proxyInput.setText(Sayl.prefs(this).getString(Sayl.KEY_PROXY, ""));
+        proxyInput.setHint("socks5://127.0.0.1:18080");
+        proxyInput.setSingleLine(true);
+        proxyInput.setTextColor(th.ink);
+        proxyInput.setHintTextColor(th.faint);
+        proxyInput.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        proxyBox.addView(proxyInput);
+        TextView proxySave = chip(t("حفظ الوكيل", "Save proxy"), false, v -> {
+            String val = proxyInput.getText().toString().trim();
+            Sayl.prefs(this).edit().putString(Sayl.KEY_PROXY, val).apply();
+            Toast.makeText(this, val.isEmpty() || !Sayl.proxyUrl(this).isEmpty()
+                    ? t("حُفظ", "Saved")
+                    : t("صيغة وكيل غير صالحة، لن يُستخدم", "Invalid proxy format; it will not be used"),
+                    Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams pslp = new LinearLayout.LayoutParams(-2, -2);
+        pslp.topMargin = dp(8);
+        proxyBox.addView(proxySave, pslp);
+        card.addView(proxyBox);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
         clp.topMargin = dp(16);
         body.addView(card, clp);
@@ -640,7 +669,7 @@ public class MainActivity extends Activity {
         LinearLayout about = col();
         about.setBackground(Ui.card(this, th, 24));
         about.setPadding(dp(18), dp(16), dp(18), dp(16));
-        about.addView(tx(t("سيل — Sayl 0.6.1", "Sayl 0.6.1"), 16, th.ink, true));
+        about.addView(tx(t("سيل — Sayl 0.7.0", "Sayl 0.7.0"), 16, th.ink, true));
         TextView legal = tx(ar ? Sayl.LEGAL_AR : Sayl.LEGAL_EN, 13, th.muted, false);
         legal.setPadding(0, dp(8), 0, dp(8));
         about.addView(legal);
@@ -672,22 +701,42 @@ public class MainActivity extends Activity {
             return;
         }
         final int gen = ++probeGen;
+        final String probeUrl = Sayl.normalizeYouTube(url);
         showLoadingSheet();
         new Thread(() -> {
-            try {
-                YoutubeDL.getInstance().init(this);
-                YoutubeDLRequest req = new YoutubeDLRequest(url);
-                req.addOption("--no-playlist");
-                VideoInfo info = YoutubeDL.getInstance().getInfo(req);
-                Bitmap thumb = fetchThumb(info.getThumbnail());
-                handler.post(() -> { if (gen == probeGen) showProbeSheet(url, info, thumb); });
-            } catch (Exception e) {
-                handler.post(() -> {
-                    if (gen != probeGen) return;
-                    probed = true;
-                    showErrorSheet(url, Sayl.friendlyError(this, String.valueOf(e.getMessage())));
-                });
+            // سلسلة متتابعة: عملاء استخراج بديلة حتى تنجح المعاينة بصيغ حقيقية،
+            // لا محاولة واحدة ثم ورقة خطأ. وكيل المستخدم وجلسة تأكيده داخل كل محاولة.
+            String lastErr = "";
+            java.io.File jar = null;
+            try { if (Sayl.sessionFor(probeUrl)) jar = Sayl.cookieJar(this); } catch (Exception ignored) {}
+            int attempts = Sayl.isYouTube(probeUrl) ? Sayl.YT_CLIENTS.length : 1;
+            for (int a = 0; a < attempts; a++) {
+                if (gen != probeGen) return;
+                final int att = a;
+                handler.post(() -> { if (gen == probeGen) updateLoadingAttempt(att, attempts); });
+                try {
+                    YoutubeDL.getInstance().init(this);
+                    YoutubeDLRequest req = new YoutubeDLRequest(probeUrl);
+                    req.addOption("--no-playlist");
+                    Sayl.applyAttempt(this, req, probeUrl, a, jar);
+                    VideoInfo info = YoutubeDL.getInstance().getInfo(req);
+                    if (info == null || info.getFormats() == null || info.getFormats().isEmpty())
+                        throw new Exception("no formats from this client");
+                    if (jar != null) jar.delete();
+                    Bitmap thumb = fetchThumb(info.getThumbnail());
+                    handler.post(() -> { if (gen == probeGen) showProbeSheet(probeUrl, info, thumb); });
+                    return;
+                } catch (Exception e) {
+                    lastErr = String.valueOf(e.getMessage());
+                }
             }
+            if (jar != null) jar.delete();
+            final String err = lastErr;
+            handler.post(() -> {
+                if (gen != probeGen) return;
+                probed = true;
+                showErrorSheet(probeUrl, err);
+            });
         }).start();
     }
 
@@ -784,6 +833,7 @@ public class MainActivity extends Activity {
         TextView sub = tx(t("نجلب العنوان والصورة والصيغ بأحجامها",
                 "Fetching title, thumbnail and formats with sizes"), 13, th.faint, false);
         sub.setPadding(0, dp(6), 0, dp(10));
+        loadingSub = sub;
         panel.addView(sub);
         android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
         spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(th.gold));
@@ -795,6 +845,13 @@ public class MainActivity extends Activity {
         panel.addView(cancel, clp);
         panel.announceForAccessibility(t("جارٍ فحص الرابط", "Checking link"));
         presentSheet(panel);
+    }
+
+    private TextView loadingSub;
+    private void updateLoadingAttempt(int att, int total) {
+        if (loadingSub != null && total > 1)
+            loadingSub.setText(t("محاولة ", "Attempt ") + (att + 1) + "/" + total
+                    + t(" — عملاء استخراج بديلة حتى تنجح المعاينة", " — alternate extraction clients until preview succeeds"));
     }
 
     private void showSimpleSheet(String url, String kind) {
@@ -814,16 +871,99 @@ public class MainActivity extends Activity {
         presentSheet(panel);
     }
 
-    private void showErrorSheet(String url, String msg) {
+    private void showErrorSheet(String url, String raw) {
+        String confirm = Sayl.classifyConfirm(raw);
         LinearLayout panel = sheetBase();
-        panel.addView(tx(t("تعذّرت المعاينة", "Preview failed"), 18, th.ink, true));
-        TextView sub = tx(msg + t(" — يمكنك المحاولة المباشرة.", " — you can try directly."),
-                14, th.muted, false);
-        sub.setPadding(0, dp(8), 0, dp(14));
-        panel.addView(sub);
-        panel.addView(ctaButton(t("محاولة التنزيل مباشرة", "Try downloading directly"),
-                v -> { sheet.dismiss(); enqueue(url); }));
+        if (confirm != null) {
+            panel.addView(tx(t("الموقع يطلب تأكيدًا إضافيًا", "The site asks for extra confirmation"),
+                    18, th.ink, true));
+            String why = switch (confirm) {
+                case "bot" -> t("يطلب الموقع إثبات أنك لست روبوتًا (كابتشا أو فحص مرور). سيل لا يتجاوز هذه الحماية ولا يحلّها عنك.",
+                        "The site wants proof you are not a bot (captcha/traffic check). Sayl does not bypass or solve it for you.");
+                case "age" -> t("يطلب الموقع تأكيدًا إضافيًا قبل العرض. سيل بلا قيود عمرية ولا يستخرج كوكيز متصفحك.",
+                        "The site asks for extra confirmation before viewing. Sayl has no age gates and extracts no browser cookies.");
+                case "login" -> t("يطلب الموقع تسجيل دخول بحسابك. سيل لا يستخرج كوكيز المتصفح ولا يحفظ كلمة مرورك.",
+                        "The site requires signing in with your account. Sayl extracts no browser cookies and stores no password.");
+                case "unavailable" -> t("المحتوى غير متاح من هذا الاتصال أو المنطقة أو حُذف/خُصّص. جرّبنا العملاء البديلة؛ قد يفتحه تأكيدك بحسابك أو وكيل VPN تفعّله في المزيد.",
+                        "Content is unavailable from this connection/region, or was removed/made private. We tried alternate clients; confirming with your account or a VPN proxy you enable in More may open it.");
+                default -> t("رفض الموقع الطلب (403). قد يحتاج فتح الصفحة أولًا أو الانتظار.",
+                        "The site refused the request (403). Opening the page first or waiting may help.");
+            };
+            TextView sub = tx(why + t(" جرّبنا عملاء الاستخراج البديلة كلها. أتمم التأكيد بنفسك داخل سيل، وبموافقتك الصريحة نستخدم جلستك لهذا الرابط فقط، في الذاكرة لا على القرص.",
+                    " We tried every alternate extraction client. Confirm yourself inside Sayl; with your explicit consent we use your session for this link only, in memory, never on disk."),
+                    14, th.muted, false);
+            sub.setPadding(0, dp(8), 0, dp(14));
+            panel.addView(sub);
+            panel.addView(ctaButton(t("تأكيد داخل سيل", "Confirm inside Sayl"), v -> {
+                sheet.dismiss();
+                showConfirmWebView(url);
+            }));
+            TextView retry = ctaButton(t("محاولة التنزيل مباشرة", "Try downloading directly"), v -> {
+                sheet.dismiss(); enqueue(url);
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.topMargin = dp(10);
+            panel.addView(retry, rlp);
+        } else {
+            panel.addView(tx(t("تعذّرت المعاينة", "Preview failed"), 18, th.ink, true));
+            TextView sub = tx(Sayl.friendlyError(this, raw)
+                    + t(" — يمكنك المحاولة المباشرة.", " — you can try directly."),
+                    14, th.muted, false);
+            sub.setPadding(0, dp(8), 0, dp(14));
+            panel.addView(sub);
+            panel.addView(ctaButton(t("محاولة التنزيل مباشرة", "Try downloading directly"),
+                    v -> { sheet.dismiss(); enqueue(url); }));
+        }
         presentSheet(panel);
+    }
+
+    /** تأكيد داخل التطبيق: متصفح مضمّن يتممه المستخدم بنفسه، ولا جلسة تُستخدم إلا بضغطته الصريحة. */
+    private void showConfirmWebView(String url) {
+        Dialog d = new Dialog(this);
+        LinearLayout root = col();
+        root.setBackgroundColor(th.bg);
+        root.setLayoutDirection(ar ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        TextView head = tx(t("أتمم التأكيد بنفسك، ثم اضغط الزر أسفل",
+                "Complete the confirmation yourself, then tap the button below"), 15, th.ink, true);
+        head.setPadding(dp(18), dp(16), dp(18), dp(8));
+        root.addView(head);
+        android.webkit.WebView wv = new android.webkit.WebView(this);
+        wv.getSettings().setJavaScriptEnabled(true);
+        wv.getSettings().setDomStorageEnabled(true);
+        android.webkit.CookieManager.getInstance().setAcceptCookie(true);
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true);
+        wv.setWebViewClient(new android.webkit.WebViewClient());
+        root.addView(wv, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView done = ctaButton(t("أتممت — استخدم جلستي لهذا الرابط فقط",
+                "Done — use my session for this link only"), v -> {
+            String host = Sayl.hostOf(url);
+            String cookie = android.webkit.CookieManager.getInstance().getCookie("https://" + host);
+            if (cookie == null || cookie.isEmpty())
+                cookie = android.webkit.CookieManager.getInstance().getCookie(url);
+            if (cookie != null && !cookie.isEmpty()) {
+                Sayl.sessionCookie = cookie;
+                Sayl.sessionUrl = Sayl.normalizeYouTube(url);
+                Sayl.sessionUntil = System.currentTimeMillis() + 30 * 60_000L;
+            }
+            // مسح مخزن المتصفح المضمّن فعلًا: لا جلسة باقية على القرص بعد الالتقاط
+            android.webkit.CookieManager.getInstance().removeAllCookies(null);
+            android.webkit.WebStorage.getInstance().deleteAllData();
+            wv.clearCache(true);
+            wv.destroy();
+            d.dismiss();
+            probed = false;
+            if (urlInput != null) urlInput.setText(url);
+            probe();
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+        dlp.setMargins(dp(18), dp(10), dp(18), dp(16));
+        root.addView(done, dlp);
+        d.setOnDismissListener(x -> { try { wv.destroy(); } catch (Exception ignored) {} });
+        d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        d.show();
+        wv.loadUrl(url);
     }
 
     private void showProbeSheet(String url, VideoInfo info, Bitmap thumb) {
@@ -1127,6 +1267,7 @@ public class MainActivity extends Activity {
         job.playlist = optPlaylist;
         job.subtitles = optSubs;
         job.thumbnail = optThumb;
+        job.useSession = Sayl.sessionFor(url);
         job.status = "queued"; job.error = ""; job.output = "";
         job.created = System.currentTimeMillis();
         Sayl.upsert(this, job);
