@@ -96,17 +96,11 @@ public class PlayerActivity extends Activity {
         super.onCreate(saved);
         th = new Ui.Theme(Sayl.prefs(this).getBoolean(Sayl.KEY_DARK, true));
         ar = Sayl.arabic(this);
-        getWindow().setStatusBarColor(th.bg);
-        getWindow().setNavigationBarColor(th.bg);
-        if (!th.dark) getWindow().getInsetsController().setSystemBarsAppearance(
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         loadLibrary();
         shown.addAll(items);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         buildUi();
+        Ui.applySystemBars(this, th); // بعد setContentView حصرًا: انهيار MIUI قبلها
         if (getIntent() != null && android.content.Intent.ACTION_VIEW.equals(getIntent().getAction())
                 && getIntent().getData() != null) {
             Item ext = new Item();
@@ -678,7 +672,7 @@ public class PlayerActivity extends Activity {
 
     private void toggleFullscreen() {
         fullscreen = !fullscreen;
-        android.view.WindowInsetsController ic = getWindow().getInsetsController();
+        android.view.WindowInsetsController ic = Ui.insetsController(this);
         if (fullscreen) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             if (ic != null) {
