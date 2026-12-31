@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "sayl"
+version = "0.1.0"
+description = "Sayl — Arabic-first video, file and torrent download manager built on yt-dlp and aria2"
+license = {text = "GPL-3.0-or-later"}
+requires-python = ">=3.10"
+[project.scripts]
+sayl = "sayl:main"
+[tool.setuptools]
+py-modules = ["sayl", "gui"]
+package-dir = {"" = "src"}
