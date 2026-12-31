@@ -92,18 +92,12 @@ public class MainActivity extends Activity {
         th = new Ui.Theme(Sayl.prefs(this).getBoolean(Sayl.KEY_DARK, true));
         ar = Sayl.arabic(this);
         optQuick = Sayl.prefs(this).getBoolean(Sayl.KEY_QUICK, false);
-        getWindow().setStatusBarColor(th.bg);
-        getWindow().setNavigationBarColor(th.bg);
-        if (!th.dark) getWindow().getInsetsController().setSystemBarsAppearance(
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         if (saved != null) {
             tab = saved.getInt("tab", 0);
             filter = saved.getString("filter", "all");
         }
         buildShell();
+        Ui.applySystemBars(this, th); // بعد setContentView حصرًا: انهيار MIUI قبلها
         if (saved != null && urlInput != null && saved.getString("url") != null)
             urlInput.setText(saved.getString("url"));
         if (saved == null) handleIntent(getIntent());
@@ -633,35 +627,6 @@ public class MainActivity extends Activity {
         Ui.ripple(libRow, th);
         libRow.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)));
         card.addView(libRow);
-        card.addView(divider());
-        LinearLayout proxyBox = col();
-        proxyBox.setPadding(dp(4), dp(12), dp(4), dp(12));
-        proxyBox.addView(tx(t("وكيل VPN/محلي اختياري", "Optional VPN/local proxy"), 15, th.ink, false));
-        TextView proxySub = tx(t("مثال socks5://127.0.0.1:18080 — يُستخدم في المعاينة والتنزيل إن فعّلته، ولا يوقف VPN هاتفك. اتركه فارغًا لتعطيله.",
-                "e.g. socks5://127.0.0.1:18080 — used for preview and download if you set it; never stops your phone VPN. Leave empty to disable."),
-                13, th.muted, false);
-        proxySub.setPadding(0, dp(4), 0, dp(8));
-        proxyBox.addView(proxySub);
-        EditText proxyInput = new EditText(this);
-        proxyInput.setText(Sayl.prefs(this).getString(Sayl.KEY_PROXY, ""));
-        proxyInput.setHint("socks5://127.0.0.1:18080");
-        proxyInput.setSingleLine(true);
-        proxyInput.setTextColor(th.ink);
-        proxyInput.setHintTextColor(th.faint);
-        proxyInput.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        proxyBox.addView(proxyInput);
-        TextView proxySave = chip(t("حفظ الوكيل", "Save proxy"), false, v -> {
-            String val = proxyInput.getText().toString().trim();
-            Sayl.prefs(this).edit().putString(Sayl.KEY_PROXY, val).apply();
-            Toast.makeText(this, val.isEmpty() || !Sayl.proxyUrl(this).isEmpty()
-                    ? t("حُفظ", "Saved")
-                    : t("صيغة وكيل غير صالحة، لن يُستخدم", "Invalid proxy format; it will not be used"),
-                    Toast.LENGTH_SHORT).show();
-        });
-        LinearLayout.LayoutParams pslp = new LinearLayout.LayoutParams(-2, -2);
-        pslp.topMargin = dp(8);
-        proxyBox.addView(proxySave, pslp);
-        card.addView(proxyBox);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
         clp.topMargin = dp(16);
         body.addView(card, clp);
@@ -669,7 +634,7 @@ public class MainActivity extends Activity {
         LinearLayout about = col();
         about.setBackground(Ui.card(this, th, 24));
         about.setPadding(dp(18), dp(16), dp(18), dp(16));
-        about.addView(tx(t("سيل — Sayl 0.7.0", "Sayl 0.7.0"), 16, th.ink, true));
+        about.addView(tx(t("سيل — Sayl 0.7.2", "Sayl 0.7.2"), 16, th.ink, true));
         TextView legal = tx(ar ? Sayl.LEGAL_AR : Sayl.LEGAL_EN, 13, th.muted, false);
         legal.setPadding(0, dp(8), 0, dp(8));
         about.addView(legal);
@@ -884,8 +849,8 @@ public class MainActivity extends Activity {
                         "The site asks for extra confirmation before viewing. Sayl has no age gates and extracts no browser cookies.");
                 case "login" -> t("يطلب الموقع تسجيل دخول بحسابك. سيل لا يستخرج كوكيز المتصفح ولا يحفظ كلمة مرورك.",
                         "The site requires signing in with your account. Sayl extracts no browser cookies and stores no password.");
-                case "unavailable" -> t("المحتوى غير متاح من هذا الاتصال أو المنطقة أو حُذف/خُصّص. جرّبنا العملاء البديلة؛ قد يفتحه تأكيدك بحسابك أو وكيل VPN تفعّله في المزيد.",
-                        "Content is unavailable from this connection/region, or was removed/made private. We tried alternate clients; confirming with your account or a VPN proxy you enable in More may open it.");
+                case "unavailable" -> t("المحتوى غير متاح من هذا الاتصال أو المنطقة أو حُذف/خُصّص. جرّبنا العملاء البديلة؛ قد يفتحه تأكيدك بحسابك.",
+                        "Content is unavailable from this connection/region, or was removed/made private. We tried alternate clients; confirming with your account may open it.");
                 default -> t("رفض الموقع الطلب (403). قد يحتاج فتح الصفحة أولًا أو الانتظار.",
                         "The site refused the request (403). Opening the page first or waiting may help.");
             };
