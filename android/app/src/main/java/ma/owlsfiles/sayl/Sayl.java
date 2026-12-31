@@ -21,7 +21,6 @@ final class Sayl {
     static final String KEY_LEGAL = "legal_seen";
     static final String KEY_DARK = "dark";
     static final String KEY_QUICK = "quick_download";
-    static final String KEY_PROXY = "proxy_url"; // وكيل اختياري يفعّله المستخدم (VPN/وكيل محلي)
 
     // جلسة تأكيد داخل التطبيق: بموافقة صريحة، في الذاكرة فقط، لا تُحفظ على القرص
     static volatile String sessionCookie = "";
@@ -172,23 +171,11 @@ final class Sayl {
      */
     static final String[] YT_CLIENTS = {null, "android_vr", "ios", "tv", "web_safari", "mweb", "web_embedded"};
 
-    static String proxyUrl(Context c) {
-        String p = prefs(c).getString(KEY_PROXY, "");
-        if (p == null) return "";
-        p = p.trim();
-        // قائمة بيضاء صارمة: وكيل محلي/شبكي بصيغة معروفة فقط، بلا بيانات اعتماد
-        if (!p.matches("^(socks5|socks5h|socks4|https?)://[A-Za-z0-9.\\-]+:\\d{1,5}$")) return "";
-        int port = Integer.parseInt(p.substring(p.lastIndexOf(':') + 1));
-        return port >= 1 && port <= 65535 ? p : "";
-    }
-
-    /** يضيف خيارات المحاولة: عميل بديل، وكيل المستخدم إن فعّله، جلسة تأكيد بموافقته. */
+    /** يضيف خيارات المحاولة: عميل بديل، جلسة تأكيد بموافقته. */
     static void applyAttempt(Context c, com.yausername.youtubedl_android.YoutubeDLRequest req,
                              String url, int attempt, java.io.File cookieJar) {
         req.addOption("--retries", "2");
         req.addOption("--socket-timeout", "20");
-        String proxy = proxyUrl(c);
-        if (!proxy.isEmpty()) req.addOption("--proxy", proxy);
         if (isYouTube(url)) {
             String client = YT_CLIENTS[Math.min(attempt, YT_CLIENTS.length - 1)];
             if (client != null)
