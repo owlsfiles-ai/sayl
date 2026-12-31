@@ -20,6 +20,44 @@ import android.widget.TextView;
  * ألوان متباينة WCAG: نص رئيسي >12:1 وثانوي >7:1 في الوضعين.
  */
 final class Ui {
+    /**
+     * ألوان شريطي النظام ومظهرهما. لا يُلمس WindowInsetsController قبل
+     * وجود DecorView: على MIUI ينهار getInsetsController() نفسه بـNPE
+     * داخلي إن استُدعي قبل setContentView (انهيار بدء 0.7.0). لذلك
+     * يُستدعى هذا بعد setContentView، ويؤجَّل لما بعد attach، وبحارس null.
+     */
+    static void applySystemBars(android.app.Activity act, Theme th) {
+        android.view.Window w = act.getWindow();
+        if (w == null) return;
+        w.setStatusBarColor(th.bg);
+        w.setNavigationBarColor(th.bg);
+        if (th.dark) return;
+        View decor = w.peekDecorView();
+        if (decor == null) return; // لم تُنشأ بعد؛ الاستدعاء بعد setContentView يضمنها
+        Runnable apply = () -> {
+            android.view.WindowInsetsController ic = w.getInsetsController();
+            if (ic == null) return;
+            int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            ic.setSystemBarsAppearance(mask, mask);
+        };
+        if (decor.isAttachedToWindow()) decor.post(apply);
+        else decor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {
+                v.removeOnAttachStateChangeListener(this);
+                v.post(apply);
+            }
+            @Override public void onViewDetachedFromWindow(View v) { }
+        });
+    }
+
+    /** متحكم insets آمن: null إن لم توجد DecorView بعد، فلا NPE داخلي. */
+    static android.view.WindowInsetsController insetsController(android.app.Activity act) {
+        android.view.Window w = act.getWindow();
+        if (w == null || w.peekDecorView() == null) return null;
+        return w.getInsetsController();
+    }
+
     static void ripple(View v, Theme th) {
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(Color.WHITE);
