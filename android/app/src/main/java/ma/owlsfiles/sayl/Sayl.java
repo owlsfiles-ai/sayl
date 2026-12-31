@@ -24,10 +24,10 @@ final class Sayl {
 
     static final String LEGAL_AR = "تنبيه قانوني: حمّل فقط ما تملك حق تحميله أو ما يسمح به صاحب الحق وشروط المنصة. "
             + "لا يتجاوز سيل حماية DRM ولا جدران الدفع ولا ضوابط الوصول، ولا يمنحك أي حق في المحتوى المحمّل. "
-            + "في التورنت لا يمكن حجب عنوان IP الخاص بك؛ يظهر حتمًا للأقران والمتعقّبات.";
+            + "في التورنت لا يمكن حجب عنوان IP الخاص بك؛ يظهر حتمًا للأقران والمتعقّبات. لا قيود عمرية في سيل: حمّل ما تريد، أنت حر ومسؤول.";
     static final String LEGAL_EN = "Legal notice: download only what you have the right to download or what the rights "
             + "holder and platform terms allow. Sayl does not circumvent DRM, paywalls, or access controls, and grants "
-            + "no rights in downloaded content. In torrents your IP address cannot be hidden; it is necessarily visible to peers and trackers.";
+            + "no rights in downloaded content. In torrents your IP address cannot be hidden; it is necessarily visible to peers and trackers. Sayl has no age gates: download what you want, you are free and responsible.";
 
     private Sayl() {}
 
@@ -229,7 +229,7 @@ final class Sayl {
         if (l.contains("drm")) return t(c, "المحتوى محمي بـ DRM ولا يتجاوزه سيل", "Content is DRM-protected; Sayl does not circumvent it");
         if (l.contains("sign in") || l.contains("login") || l.contains("cookies"))
             return t(c, "يتطلب الموقع تسجيل دخول؛ سيل لا يستخرج كوكيز المتصفح", "Site requires sign-in; Sayl does not extract browser cookies");
-        if (l.contains("age")) return t(c, "محتوى مقيد بالعمر", "Age-restricted content");
+        if (l.contains("age")) return t(c, "الموقع يطلب تأكيدًا إضافيًا؛ سيل لا يقيّد بالعمر ولا يستخرج كوكيز", "Site asks for extra confirmation; Sayl has no age gates and extracts no cookies");
         if (l.contains("not available") || l.contains("unavailable") || l.contains("private"))
             return t(c, "المحتوى غير متاح أو خاص", "Content unavailable or private");
         if (l.contains("429") || l.contains("too many"))

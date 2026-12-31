@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أيقونة سيل 2027: علامة واحدة جريئة تُقرأ عند 24dp — سهم نزول ذهبي
+     ساقه موجة سيل، وقاعدته موجة زمردية. بلا قطرة ولا ظل ولا لمعة. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#000000"
+        android:pathData="M32,30 C44,22 54,26 58,38 L58,58 L50,58 L50,40 C48,33 42,32 35,38 Z" />
+    <path android:fillColor="#000000"
+        android:pathData="M40,52 L68,52 L54,74 Z" />
+    <path android:fillColor="#000000"
+        android:pathData="M30,82 C40,72 50,72 58,80 C66,88 76,88 86,80 L86,88 C76,96 65,96 56,88 C48,81 39,81 30,89 Z" />
+</vector>

@@ -501,9 +501,15 @@ public class DownloadService extends Service {
         String text = ok
                 ? Sayl.t(this, "اكتمل: ", "Done: ") + job.output
                 : Sayl.t(this, "فشل: ", "Failed: ") + job.error;
+        Intent open = new Intent(this, ok && job.output != null && !job.output.isEmpty()
+                ? PlayerActivity.class : MainActivity.class);
+        if (ok && job.output != null) open.putExtra("name", job.output);
+        PendingIntent pi = PendingIntent.getActivity(this, job.id.hashCode(), open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(ok ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_notify_error)
                 .setContentTitle(Sayl.t(this, "سيل — Sayl", "Sayl"))
+                .setContentIntent(pi)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
