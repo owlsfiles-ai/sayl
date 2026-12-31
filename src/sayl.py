@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 APP = "Sayl"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 LEGAL_AR = ("تنبيه قانوني: حمّل فقط ما تملك حق تحميله أو ما يسمح به صاحب الحق وشروط المنصة. "
             "لا يتجاوز هذا التطبيق حماية DRM ولا جدران الدفع ولا ضوابط الوصول، ولا يمنحك أي حق في المحتوى المحمّل.")
 LEGAL_EN = ("Legal notice: download only what you have the right to download or what the rights holder "

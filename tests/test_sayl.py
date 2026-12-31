@@ -5,7 +5,7 @@ import sayl
 
 class Security(unittest.TestCase):
     def test_schemes(self):
-        for bad in ["file:///etc/passwd", "javascript:alert(1)", "ftp://x/y", "https://u:p@x/y", "magnet:?xt=foo"]:
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "ftp://x/y", "https://u:p@x/y", "magnet:?xt=foo", "http://127.0.0.1/admin", "http://192.168.1.1/x"]:
             with self.assertRaises(sayl.Refused): sayl.validate_url(bad)
         sayl.validate_url("https://example.com/v")
         sayl.validate_url("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
@@ -51,13 +51,16 @@ class Download(unittest.TestCase):
         self.srv = http.server.HTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.srv.server_port}/x.bin"
-    def tearDown(self): self.srv.shutdown()
+    def tearDown(self):
+        self.srv.shutdown(); import importlib; importlib.reload(sayl)
     def test_segmented_and_hash(self):
+        sayl.validate_url = lambda u: u  # خادم اختبار محلي؛ حظر SSRF مختبر أعلاه
         with tempfile.TemporaryDirectory() as d:
             p = sayl.http_download(self.url, Path(d), connections=4,
                                    sha256=hashlib.sha256(self.data).hexdigest())
             self.assertEqual(p.read_bytes(), self.data)
     def test_wrong_hash_refused(self):
+        sayl.validate_url = lambda u: u
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(sayl.Refused):
                 sayl.http_download(self.url, Path(d), connections=1, sha256="0"*64)
