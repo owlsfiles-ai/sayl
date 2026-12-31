@@ -85,8 +85,7 @@ def run_gui(lang="ar", open_browser=True):
                     if req["kind"] == "media":
                         opt.update(quality=req["quality"], audio_format="mp3",
                                    subtitles=req["subs"], subtitle_langs="ar,en",
-                                   thumbnail=req["thumb"], playlist=req["playlist"],
-                                   cookies_from_browser="")
+                                   thumbnail=req["thumb"], playlist=req["playlist"])
                     else:
                         opt.update(connections=8)
                         if req["kind"] == "file": opt["sha256"] = ""

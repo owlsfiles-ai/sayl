@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 APP = "Sayl"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 LEGAL_AR = ("تنبيه قانوني: حمّل فقط ما تملك حق تحميله أو ما يسمح به صاحب الحق وشروط المنصة. "
             "لا يتجاوز هذا التطبيق حماية DRM ولا جدران الدفع ولا ضوابط الوصول، ولا يمنحك أي حق في المحتوى المحمّل.")
 LEGAL_EN = ("Legal notice: download only what you have the right to download or what the rights holder "
@@ -37,6 +37,9 @@ def validate_url(url: str) -> str:
         raise Refused(f"مخطط رابط مرفوض: {p.scheme or 'لا مخطط'} (يسمح http/https/magnet فقط)")
     if not p.netloc:
         raise Refused("رابط بلا مضيف")
+    host = (p.hostname or "").lower()
+    if host in ("localhost",) or host.endswith(".local") or host.startswith(("127.", "10.", "192.168.", "169.254.", "0.")) or host in ("::1",) or re.match(r"172\.(1[6-9]|2\d|3[01])\.", host):
+        raise Refused("روابط الشبكة المحلية/الخاصة مرفوضة حماية من SSRF")
     if p.username or p.password:
         raise Refused("روابط فيها كلمة سر مضمنة مرفوضة؛ لا تضع أسرارك في الروابط")
     return url
@@ -82,7 +85,6 @@ class MediaOptions:
     thumbnail: bool = False
     playlist: bool = False
     rate_limit: str = ""           # e.g. 2M
-    cookies_from_browser: str = "" # explicit opt-in only, e.g. firefox
 
 def ytdlp_args(url: str, outdir: Path, opt: MediaOptions) -> list[str]:
     validate_url(url)
@@ -109,10 +111,6 @@ def ytdlp_args(url: str, outdir: Path, opt: MediaOptions) -> list[str]:
         if not re.fullmatch(r"\d+(\.\d+)?[KMG]?", opt.rate_limit):
             raise Refused("حد سرعة غير صالح، مثال: 2M")
         args += ["--limit-rate", opt.rate_limit]
-    if opt.cookies_from_browser:
-        if opt.cookies_from_browser not in ("firefox","chrome","chromium","edge","brave","opera","vivaldi","safari"):
-            raise Refused("متصفح كوكيز غير معروف")
-        args += ["--cookies-from-browser", opt.cookies_from_browser]
     # Fixed allowlist only: no user-supplied yt-dlp flags ever reach the command line.
     args += ["--", url]
     return args
@@ -331,7 +329,6 @@ def main(argv=None) -> int:
     pm.add_argument("--audio-format", default="mp3")
     pm.add_argument("--subtitles", action="store_true"); pm.add_argument("--subtitle-langs", default="ar,en")
     pm.add_argument("--thumbnail", action="store_true"); pm.add_argument("--playlist", action="store_true")
-    pm.add_argument("--cookies-from-browser", default="", help="اختياري صريح: firefox/chrome… لحسابك أنت فقط")
     pf = sub.add_parser("file", help="ملف أو رابط مباشر (aria2 إن وجد وإلا محرك مدمج مجزأ)"); common(pf)
     pf.add_argument("-c", "--connections", type=int, default=8); pf.add_argument("--sha256", default="")
     pt = sub.add_parser("torrent", help="تورنت/مغناطيس عبر aria2"); common(pt)
@@ -372,7 +369,7 @@ def main(argv=None) -> int:
         if kind == "media":
             options.update(quality=a.quality, audio_format=a.audio_format, subtitles=a.subtitles,
                            subtitle_langs=a.subtitle_langs, thumbnail=a.thumbnail,
-                           playlist=a.playlist, cookies_from_browser=a.cookies_from_browser)
+                           playlist=a.playlist)
         else:
             options.update(connections=a.connections)
             if kind == "file": options["sha256"] = a.sha256
